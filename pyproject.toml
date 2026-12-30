@@ -4,16 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "droplet-impact-toolkit"
-version = "1.0.0"
+version = "2.0.0"
 description = "Drop size, cut-outs, impact force and scaling for droplet-impact experiments"
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy", "pandas", "openpyxl", "matplotlib", "pillow", "PySide6", "plotly", "dash"]
+dependencies = ["numpy", "scipy", "pandas", "openpyxl", "matplotlib", "pillow", "PySide6"]
 
 [project.scripts]
 droplet = "droplet.__main__:main"
 
 [tool.setuptools]
-packages = ["droplet", "droplet.apps"]
+packages = ["droplet", "droplet.app"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
