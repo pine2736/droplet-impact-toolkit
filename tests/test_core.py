@@ -3,11 +3,12 @@ import pandas as pd
 import pytest
 from PIL import Image
 
-from droplet.cutout import axes, cut, cut_folder, needle, silhouette, strip
+from droplet.cutout import axes, cut, cut_folder, needle, plate, silhouette, strip
 from droplet.physics import FLUIDS, Fluid, Impact, equivalent_diameter
 from droplet.signal import Record, calibrate, find_contact, find_impact_peaks, load, lowpass, parse_name
-from droplet.table import group_stats, origin_table, rescale, summarise, summary_row
-from examples.make_demo import CONTACT, DIAMETER, axes_mm, main as make_demo
+from droplet.table import group_stats, log_ticks, origin_table, rescale, summarise, summary_row
+from examples.make_demo import CONTACT, DIAMETER, PLATE, PX_PER_MM, stretch
+from examples.make_demo import main as make_demo
 
 DT = 1e-5
 
@@ -111,16 +112,25 @@ def test_axes_of_the_drop_to_half_a_percent(demo, k):
     with Image.open(demo / "images" / "water_0.6" / f"image{k:03d}.png") as im:
         (a, b), (c, d) = axes(im)
         (e, _), (f, _) = needle(im)
-    assert (f - e) / 62 == pytest.approx(0.41, rel=0.01)
-    dh, dv = axes_mm(DIAMETER["water"], k)
-    assert (b[0] - a[0]) / 62 == pytest.approx(dh, rel=0.005)
-    assert (d[1] - c[1]) / 62 == pytest.approx(dv, rel=0.005)
+    assert (f - e) / PX_PER_MM == pytest.approx(0.41, rel=0.01)
+    assert (b[0] - a[0]) / PX_PER_MM == pytest.approx(DIAMETER["water"] * stretch(k), rel=0.005)
+    assert (d[1] - c[1]) / PX_PER_MM == pytest.approx(DIAMETER["water"] / stretch(k) ** 2, rel=0.005)
+
+
+@pytest.mark.parametrize("fluid", DIAMETER)
+def test_outline_through_the_whole_impact(demo, fluid):
+    """The drop keeps its volume, so the silhouette, turned about its axis, must give it back in every image."""
+    for path in sorted((demo / "images" / f"{fluid}_0.6").iterdir())[::3]:
+        grey = np.asarray(Image.open(path), float)
+        assert plate(grey) == PLATE
+        volume = np.pi / 4 * (silhouette(grey).sum(1) ** 2).sum() / PX_PER_MM**3
+        assert (6 * volume / np.pi) ** (1 / 3) == pytest.approx(DIAMETER[fluid], rel=0.03), path.name
 
 
 def test_cutout_keeps_the_window_and_drops_the_needle(demo):
     with Image.open(demo / "images" / "water_0.6" / "image006.png") as im:
         alpha = np.asarray(cut(im).getchannel("A"))
-    assert (alpha[:91] == 0).all()  # the needle
+    assert (alpha[:83] == 0).all()  # the needle
     rows, cols = np.nonzero(alpha)
     assert alpha[int(rows.mean()), int(cols.mean())] == 255  # the bright window
 
@@ -148,8 +158,6 @@ def test_folder_and_strip(tmp_path, demo):
 
 
 def test_log_axis_has_round_ticks():
-    from droplet.apps.scaling import ticks
-
-    assert ticks([12, 200]) == [20, 50, 100, 200]
-    assert ticks([0.031, 0.081]) == pytest.approx([0.03, 0.04, 0.05, 0.06, 0.07, 0.08])
-    assert len(ticks([0.80, 0.83])) >= 2
+    assert log_ticks([12, 200]) == [20, 50, 100, 200]
+    assert log_ticks([0.031, 0.081]) == pytest.approx([0.03, 0.04, 0.05, 0.06, 0.07, 0.08])
+    assert len(log_ticks([0.80, 0.83])) >= 2
