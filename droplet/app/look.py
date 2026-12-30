@@ -43,7 +43,8 @@ def style(app):
     font = QFont(times())
     font.setPixelSize(17)
     app.setFont(font)
-    app.setStyleSheet(SHEET)
+    # a desktop theme sets its own font for buttons and labels, which only the style sheet overrides
+    app.setStyleSheet(SHEET + f'QWidget {{ font-family: "{font.family()}"; font-size: 17px; }}')
     plot_style()
 
 
