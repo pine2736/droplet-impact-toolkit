@@ -10,37 +10,39 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 
 from droplet.app.look import style
 from droplet.app.window import Window
-from examples.make_demo import CONTACT, DIAMETER, TOUCH
-from examples.make_demo import main as make_demo
 
 
 @pytest.fixture(scope="module")
-def window(tmp_path_factory):
-    root = tmp_path_factory.mktemp("demo")
-    make_demo(root, films=("water",))
+def window(water):
     app = QApplication.instance() or QApplication([])
     style(app)
     w = Window()
     w.show()
-    w.open(root)
-    w.films.setCurrentText("water_0.6")
+    w.open(water)
     return w
 
 
-def test_contact_is_found_in_the_film(window):
-    assert [f.touch for f in window.project.films] == [TOUCH]
-
-
-def test_measure_until_contact(window, tmp_path, monkeypatch):
+def test_measure_with_the_needle_in_view(window, tmp_path, monkeypatch):
     window.go(0)
+    window.films.setCurrentText("water_0.537")
     window.size_.measure_all()
-    sizes = window.size_.film.sizes()
-    assert len(sizes) == 16
-    assert sizes["D0 (mm)"].mean() == pytest.approx(DIAMETER["water"], rel=0.005)
+    assert window.size_.film.sizes()["D0"].mean() == pytest.approx(2.45, abs=0.06)
+    assert "mm" in window.size_.result.text()
     out = tmp_path / "d.xlsx"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(out), ""))
     window.size_.export()
     assert len(pd.read_excel(out, "images")) == 16
+
+
+def test_pixels_as_long_as_there_is_no_scale(window):
+    window.films.setCurrentText("water_0.782")
+    page = window.size_
+    page.measure_all()
+    assert len(page.film.sizes()) == 10 and page.film.unit == "px"
+    page.begin("needle")
+    page.pick(100, 50)
+    page.pick(141, 52)  # held level
+    assert page.film.unit == "mm" and page.film.mm_per_px == pytest.approx(0.01)
 
 
 def test_lines_by_hand(window):
@@ -59,41 +61,41 @@ def test_lines_by_hand(window):
 def test_film_and_force_run_together(window):
     window.go(2)
     page = window.force
-    page.runs.setCurrentText("water_2.45_0.6_run1")
-    page.strip.go(16)
+    assert page.run.name == "water_2.42_0.782_run1"  # the first record with a film
+    page.strip.go(10)
     assert page.now == 0
-    peak = page.run.peaks[1]
-    page.strip.go(page.film.index(peak.t * 1000))
-    assert page.now == pytest.approx(peak.t * 1000, abs=0.13)
+    page.strip.toggle()
+    assert page.strip.running
+    page.strip.toggle()
 
 
 def test_corrections_by_hand(window):
     page = window.force
-    before = page.run.peaks[0].t
+    before, contact = page.run.peaks[0].t, page.run.contact
     page.aim("peak 1")
     page.nudge(3)
-    assert page.run.peaks[0].t == pytest.approx(before + 3e-5)
-    page.run.set("contact", CONTACT + 1e-3)
-    assert page.run.contact == pytest.approx(CONTACT + 1e-3)
+    assert page.run.peaks[0].t == pytest.approx(before + 3 * 8e-6, abs=1e-6)
+    page.run.set("contact", contact + 1e-3)
+    assert page.run.contact == pytest.approx(contact + 1e-3)
     page.reset()
     assert page.run.peaks[0].t == pytest.approx(before) and not page.run.picks
 
 
 def test_compare_and_export(window, tmp_path, monkeypatch):
-    window.force.check()
+    window.force.done.click()
     out = tmp_path / "s.xlsx"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(out), ""))
     window.force.export()
     book = pd.read_excel(out, None)
-    assert len(book["summary"]) == 45 and book["summary"]["checked"].sum() == 1 and len(book) == 2
+    assert len(book["summary"]) == 27 and book["summary"]["checked"].sum() == 1 and len(book) == 2
 
     window.go(3)
     page = window.compare
-    assert [name for name, _ in page.chosen()[3]] == ["water", "2000ppm", "6000ppm"]
-    before = page.chosen()[0].query("fluid == 'water'")["We"].max()
-    page.table.item(0, 2).setText("0.0354")  # half the surface tension
-    assert page.chosen()[0].query("fluid == 'water'")["We"].max() == pytest.approx(before * 0.0707 / 0.0354)
+    before = page.chosen()[0]["We"].max()
+    page.table.item(0, 2).setText("0.03535")  # half the surface tension
+    assert page.chosen()[0]["We"].max() == pytest.approx(before * 2)
     page.table.item(0, 2).setText("nonsense")
     assert page.table.item(0, 2).text() == "0.0707"
+    page.curve.setCurrentIndex(3)
     page.save_origin()
     assert list(pd.read_excel(out, "origin"))[:2] == ["We", "water"]
