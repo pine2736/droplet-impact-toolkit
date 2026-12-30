@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from math import sqrt
+from math import ceil, floor, log10, sqrt
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from .physics import Fluid
+from .physics import FLUIDS, Fluid
 from .signal import Peak, Record, calibrate, find_impact_peaks, load
 
 COLUMNS = ["file", "fluid", "We", "U0 (m/s)", "D0 (mm)", "F1*", "t1/τρ", "t1/τγ", "F2*", "t2/τρ", "t2/τγ"]
@@ -72,3 +72,40 @@ def origin_table(series: list[tuple[str, pd.DataFrame]], x: str, y: str) -> pd.D
         blocks.append(pd.DataFrame({x: g[x], name: g[y], f"{name} error": g.get("error", np.nan)}))
         blocks.append(pd.DataFrame({x: [np.nan]}))
     return pd.concat(blocks[:-1], ignore_index=True) if blocks else pd.DataFrame(columns=[x])
+
+
+PROPERTIES = ["fluid", "rho", "sigma", "D0 (mm)"]
+
+
+def properties(df: pd.DataFrame) -> pd.DataFrame:
+    """The values the table was made with, one row per fluid."""
+    rows = [(name, FLUIDS[name].rho, FLUIDS[name].sigma, round(g["D0 (mm)"].iloc[0], 4))
+            for name, g in df.groupby("fluid", sort=False)]
+    return pd.DataFrame(rows, columns=PROPERTIES)
+
+
+def corrected(df: pd.DataFrame, old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
+    """Rescale the fluids whose properties differ between the two lists."""
+    parts = []
+    for a, b in zip(old.itertuples(index=False), new.itertuples(index=False)):
+        part = df[df["fluid"] == a[0]]
+        if a[1:] != b[1:]:
+            part = rescale(part, Fluid(a[1], a[2]), a[3] / 1000, Fluid(b[1], b[2]), b[3] / 1000)
+        parts.append(part)
+    return pd.concat(parts)
+
+
+def series(df: pd.DataFrame, x: str, y: str, mean=True, error="std") -> list[tuple[str, pd.DataFrame]]:
+    """One table per fluid, positive values only (for log axes)."""
+    out = []
+    for name, g in df.groupby("fluid", sort=False):
+        d = group_stats(g, x, y, error) if mean else g[[x, y]].dropna().sort_values(x)
+        out.append((name, d[(d[x] > 0) & (d[y] > 0)]))
+    return out
+
+
+def log_ticks(values) -> list[float]:
+    """Round numbers for a log axis: 1, 2, 5 over a decade or more, every digit below that."""
+    lo, hi = min(values) * 0.9, max(values) * 1.1
+    digits = (1, 2, 5) if hi / lo > 10 else range(1, 10) if hi / lo > 1.6 else np.arange(1, 10, 0.2)
+    return [float(m * 10.0**k) for k in range(floor(log10(lo)), ceil(log10(hi)) + 1) for m in digits if lo <= m * 10.0**k <= hi]

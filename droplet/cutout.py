@@ -21,16 +21,26 @@ def levels(grey) -> tuple[float, float]:
     spread = np.zeros(256)
     spread[ok] = n0[ok] * n1[ok] * (s0[ok] / n0[ok] - s1[ok] / n1[ok]) ** 2
     dark = grey <= mid[spread.argmax()]
+    if dark.all() or not dark.any():  # a blank image
+        return float(grey.min()), float(grey.min())
     return float(np.median(grey[dark])), float(np.median(grey[~dark]))
+
+
+def plate(grey) -> int | None:
+    """Pixel row where a plate seen edge-on begins: the first of the rows that are dark across, down to the bottom."""
+    drop, back = levels(grey)
+    dark = (grey < (drop + back) / 2).mean(1) > 0.97
+    return None if not dark[-1] else 0 if dark.all() else int(len(dark) - np.argmin(dark[::-1]))
 
 
 def silhouette(grey, ground: int | None = None):
     """Mask of the largest dark body clear of the top edge (the needle hangs from there), bright window filled.
 
-    `ground` is the pixel row of the plate: everything from it down is dropped, and a window that opens
-    onto the plate is closed along it.
+    `ground` is the pixel row of the plate, found by itself if it is seen edge-on. Everything from it down
+    is dropped, and a window that opens onto the plate is closed along it.
     """
     drop, back = levels(grey)
+    ground = plate(grey) if ground is None else ground
     # a quarter of the way down from the background, to keep the pale rim beside the window
     dark = ndimage.gaussian_filter(grey, 1) < back - 0.25 * (back - drop)
     if ground is not None:
