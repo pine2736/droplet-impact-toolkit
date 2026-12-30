@@ -105,7 +105,10 @@ def series(df: pd.DataFrame, x: str, y: str, mean=True, error="std") -> list[tup
 
 
 def log_ticks(values) -> list[float]:
-    """Round numbers for a log axis: 1, 2, 5 over a decade or more, every digit below that."""
+    """Round numbers for a log axis, as few as give at least three."""
     lo, hi = min(values) * 0.9, max(values) * 1.1
-    digits = (1, 2, 5) if hi / lo > 10 else range(1, 10) if hi / lo > 1.6 else np.arange(1, 10, 0.2)
-    return [float(m * 10.0**k) for k in range(floor(log10(lo)), ceil(log10(hi)) + 1) for m in digits if lo <= m * 10.0**k <= hi]
+    for digits in ((1, 2, 5), (1, 2, 3, 5, 7), range(1, 10), np.arange(1, 10, 0.2)):
+        at = [float(m * 10.0**k) for k in range(floor(log10(lo)), ceil(log10(hi)) + 1) for m in digits if lo <= m * 10.0**k <= hi]
+        if len(at) >= 3:
+            break
+    return at

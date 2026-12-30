@@ -12,10 +12,10 @@ from PIL import Image
 
 from .cutout import IMAGES, axes, needle, plate, silhouette
 from .physics import FLUIDS, equivalent_diameter
-from .signal import Peak, Record, Trace, calibrate, find_contact, find_impact_peaks, load
+from .signal import Peak, Record, Trace, calibrate, find_impact_peaks, find_impacts, load
 from .table import COLUMNS, summary_row
 
-SIZES = ["film", "image", "time (ms)", "Dh (mm)", "Dv (mm)", "D0 (mm)"]
+SIZES = ["film", "image", "time (ms)", "Dh", "Dv", "D0", "unit"]
 
 
 @lru_cache(maxsize=400)
@@ -34,6 +34,7 @@ class Film:
     needle_mm: float = 0.41
     needle_px: float | None = None
     touch: int = 0
+    ground: int | None = None  # pixel row of the plate; the camera stands still, so one value holds for the film
     lines: dict[int, dict[str, tuple]] = field(default_factory=dict)  # image -> "dh", "dv", "needle" -> two points
 
     @property
@@ -53,13 +54,10 @@ class Film:
 
     def find_touch(self) -> int:
         """First image in which nothing is left between the drop and the plate; 0 if no plate is in view."""
-        for i, path in enumerate(self.images):
-            image = grey(path).astype(float)
-            ground = plate(image)
-            if ground is None:
-                break
+        self.ground = plate(grey(self.images[0]).astype(float))
+        for i, path in enumerate(self.images if self.ground else []):
             try:
-                if silhouette(image, ground)[ground - 2].any():
+                if silhouette(grey(path).astype(float), self.ground)[self.ground - 2].any():
                     self.touch = i
                     return i
             except ValueError:
@@ -73,23 +71,30 @@ class Film:
             self.needle_px = float(np.hypot(b[0] - a[0], b[1] - a[1]))
 
     def measure(self, i: int):
-        """Both axes from the silhouette, and the needle if the scale is not set yet."""
+        """Both axes from the silhouette, and the needle if it is in view and the scale is not set yet."""
         with Image.open(self.images[i]) as im:
-            if self.needle_px is None:
-                self.draw(i, "needle", *needle(im))
-            for name, line in zip(("dh", "dv"), axes(im)):
+            for name, line in zip(("dh", "dv"), axes(im, self.ground)):
                 self.draw(i, name, *line)
+            if self.needle_px is None:
+                try:
+                    self.draw(i, "needle", *needle(im))
+                except ValueError:
+                    pass
+
+    @property
+    def unit(self) -> str:
+        return "mm" if self.needle_px else "px"
 
     def size(self, i: int) -> tuple[float, float, float] | None:
-        """Dh, Dv and D0 in mm once both axes are there."""
-        lines, k = self.lines.get(i, {}), self.mm_per_px
-        if k is None or not {"dh", "dv"} <= set(lines):
+        """Dh, Dv and D0 once both axes are there: in mm, or in pixels as long as there is no scale."""
+        lines, k = self.lines.get(i, {}), self.mm_per_px or 1.0
+        if not {"dh", "dv"} <= set(lines):
             return None
         dh, dv = (k * float(np.hypot(b[0] - a[0], b[1] - a[1])) for a, b in (lines["dh"], lines["dv"]))
         return dh, dv, equivalent_diameter(dh, dv)
 
     def sizes(self) -> pd.DataFrame:
-        rows = [[self.name, self.images[i].name, self.time(i), *self.size(i)] for i in sorted(self.lines) if self.size(i)]
+        rows = [[self.name, self.images[i].name, self.time(i), *self.size(i), self.unit] for i in sorted(self.lines) if self.size(i)]
         return pd.DataFrame(rows, columns=SIZES)
 
 
@@ -102,6 +107,8 @@ class Run:
     sigma: float = 0.0
     picks: dict[str, float] = field(default_factory=dict)  # "contact", "peak 1", "peak 2" -> s on the recording's clock
     checked: bool = False
+    impacts: list[float] = field(default_factory=list)  # s, one for every drop in the recording
+    drop: int = 0  # which of them
     record: Record | None = None
     trace: Trace | None = None
     contact: float = 0.0
@@ -113,8 +120,12 @@ class Run:
 
     def analyse(self) -> Run:
         """Raises ValueError if the file cannot be read or holds no impact."""
-        self.record = self.record or load(self.path)
-        self.contact = self.picks.get("contact", self.record.t[find_contact(self.record.v)])
+        if self.record is None:
+            self.record = load(self.path)
+            self.impacts = [float(self.record.t[i]) for i in find_impacts(self.record.t, self.record.v)]
+        if not self.impacts and "contact" not in self.picks:
+            raise ValueError(f"{self.path.name}: no impact found, the signal never leaves the noise band")
+        self.contact = self.picks["contact"] if "contact" in self.picks else self.impacts[self.drop]
         self.trace = calibrate(self.record, cutoff=self.cutoff, sigma=self.sigma, contact=self.contact)
         try:
             self.peaks = list(find_impact_peaks(self.trace))
@@ -125,6 +136,12 @@ class Run:
                 t = self.picks[f"peak {k + 1}"] - self.contact
                 self.peaks[k] = Peak(t, float(np.interp(t, self.trace.t, self.trace.force)))
         return self
+
+    def choose(self, drop: int):
+        """Go to another drop of the same recording."""
+        self.drop = drop % len(self.impacts)
+        self.picks.clear()
+        self.analyse()
 
     def set(self, what: str, t: float):
         self.picks[what] = float(t)
@@ -176,7 +193,7 @@ class Project:
 
     def write_sizes(self, path):
         table = pd.concat([f.sizes() for f in self.films])
-        mean = table.groupby("film")[SIZES[3:]].agg(["mean", "std", "count"])
+        mean = table.groupby(["film", "unit"])[SIZES[3:6]].agg(["mean", "std", "count"])
         mean.columns = [" ".join(c) for c in mean.columns]
         with pd.ExcelWriter(path) as book:
             mean.reset_index().to_excel(book, sheet_name="summary", index=False)

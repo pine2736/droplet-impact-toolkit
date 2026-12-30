@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
-from scipy.signal import find_peaks, firwin
+import pandas as pd
+from scipy.ndimage import gaussian_filter1d, median_filter
+from scipy.signal import fftconvolve, find_peaks, firwin
 
 from .physics import FLUIDS, Impact
 
 NEWTON_PER_VOLT = 0.05  # sensor and charge amplifier
-HEADER_LINES = 9
 
 
 @dataclass(frozen=True)
@@ -36,18 +36,22 @@ def parse_name(path) -> tuple[str, float, float]:
 
 def load(path) -> Record:
     fluid, d_mm, u = parse_name(path)
-    data = np.loadtxt(path, delimiter=",", skiprows=HEADER_LINES, encoding="utf-8-sig", ndmin=2)
-    if data.shape[0] < 100 or data.shape[1] < 2:
+    try:
+        data = pd.read_csv(path, header=None, comment="%", usecols=[0, 1], encoding="utf-8-sig").to_numpy(float)
+    except (ValueError, pd.errors.ParserError) as e:
+        raise ValueError(f"{Path(path).name}: expected rows of time, voltage") from e
+    if len(data) < 100:
         raise ValueError(f"{Path(path).name}: expected at least 100 rows of time, voltage")
     return Record(Path(path), data[:, 0], data[:, 1], fluid, Impact(FLUIDS[fluid], d_mm / 1000, u))
 
 
-def lowpass(v: np.ndarray, dt: float, cutoff: float, taps: int = 101) -> np.ndarray:
-    """Hamming-window FIR low-pass. The kernel is symmetric, so peaks are not delayed."""
+def lowpass(v: np.ndarray, dt: float, cutoff: float) -> np.ndarray:
+    """Hamming-window FIR low-pass, as steep at any sampling rate. The kernel is symmetric, so peaks are not delayed."""
     if cutoff >= 0.5 / dt:
         return v.copy()
+    taps = 2 * int(1.65 / (cutoff * dt)) + 1
     kernel = firwin(taps, cutoff, fs=1 / dt)
-    return np.convolve(np.pad(v, taps // 2, mode="edge"), kernel, mode="valid")
+    return fftconvolve(np.pad(v, taps // 2, mode="edge"), kernel, mode="valid")
 
 
 def smooth(v: np.ndarray, sigma: float) -> np.ndarray:
@@ -55,18 +59,44 @@ def smooth(v: np.ndarray, sigma: float) -> np.ndarray:
     return gaussian_filter1d(v, sigma, mode="nearest") if sigma > 0 else v.copy()
 
 
-def find_contact(v: np.ndarray, window: int = 9) -> int:
-    """Index where the voltage, averaged over a short window, first leaves its noise band.
+def find_impacts(t: np.ndarray, v: np.ndarray) -> list[int]:
+    """Samples at which a drop lands.
 
-    The first 10% of the record must be recorded before the impact.
+    A recording may drift and hold several drops, each followed by its own small rebounds. Only an impact
+    after 0.1 s without another one counts, and a knock that swings the signal both ways does not.
     """
-    mean = np.convolve(np.pad(v, window // 2, mode="edge"), np.ones(window) / window, mode="valid")
-    quiet = mean[: max(len(v) // 10, 10)]
-    base = quiet.mean()
-    above = mean > base + max(5 * quiet.std(), 0.01 * (mean.max() - base))
-    if not above.any():
+    dt = float(np.median(np.diff(t)))
+    n = max(round(1e-4 / dt), 1)
+    x = v[: len(v) // n * n].reshape(-1, n).mean(1)  # 0.1 ms per value
+    x = x - median_filter(x, min(601, len(x)), mode="nearest")
+    level = max(6 * 1.48 * np.median(abs(x)), 0.25 * np.percentile(x, 99.95))
+    found, last = [], -10**9
+    for i in np.flatnonzero((x[1:] > level) & (x[:-1] <= level)) + 1:
+        after = x[i : i + 30]
+        fresh, last = i - last > 1000, i
+        if fresh and i > 10 and after.min() > -0.3 * after.max():
+            found.append((i, after.max()))
+    typical = np.median([height for _, height in found]) if found else 0
+    return [_foot(v, i * n, dt) for i, height in found if height > 0.4 * typical]
+
+
+def _foot(v, i, dt, window=9):
+    """Go back from the rising edge to where the signal leaves its quiet level."""
+    a = max(i - round(0.004 / dt), 0)
+    mean = np.convolve(np.pad(v[a : i + round(0.001 / dt)], window // 2, mode="edge"), np.ones(window) / window, mode="valid")
+    quiet = mean[: max(i - a - round(0.0005 / dt), 10)]
+    limit = quiet.mean() + max(4 * quiet.std(), 0.02 * (mean.max() - quiet.mean()))
+    top = int(np.argmax(mean))
+    below = np.flatnonzero(mean[:top] <= limit)
+    return a + (int(below[-1]) + 1 if len(below) else 0)
+
+
+def find_contact(t: np.ndarray, v: np.ndarray) -> float:
+    """Time of the first impact."""
+    found = find_impacts(t, v)
+    if not found:
         raise ValueError("no impact found: the signal never leaves the noise band")
-    return int(np.argmax(above))
+    return float(t[found[0]])
 
 
 @dataclass(frozen=True)
@@ -93,16 +123,17 @@ class Trace:
 
 def calibrate(rec: Record, *, cutoff=2000.0, sigma=0.0, contact: float | None = None,
               before=0.005, after=0.015, newton_per_volt=NEWTON_PER_VOLT) -> Trace:
-    """Subtract the pre-impact baseline, filter, convert to newtons and shift t to the contact."""
+    """Subtract the level just before the impact, filter, convert to newtons and shift t to the contact."""
     dt = float(np.median(np.diff(rec.t)))
     if contact is None:
-        contact = rec.t[find_contact(rec.v)]
-    pre = rec.t < contact - 0.0005
-    base = rec.v[pre].mean() if pre.sum() >= 10 else rec.v[0]
-    filtered = smooth(lowpass(rec.v, dt, cutoff), sigma)
-    keep = (rec.t >= contact - before) & (rec.t <= contact + after)
-    return Trace(rec.t[keep] - contact, newton_per_volt * (rec.v[keep] - base),
-                 newton_per_volt * (filtered[keep] - base), rec.impact)
+        contact = find_contact(rec.t, rec.v)
+    near = (rec.t >= contact - before - 0.005) & (rec.t <= contact + after + 0.005)
+    t, v = rec.t[near] - contact, rec.v[near]
+    pre = (t > -0.004) & (t < -0.0003)
+    base = v[pre].mean() if pre.sum() >= 10 else v[0]
+    filtered = smooth(lowpass(v, dt, cutoff), sigma)
+    keep = (t >= -before) & (t <= after)
+    return Trace(t[keep], newton_per_volt * (v[keep] - base), newton_per_volt * (filtered[keep] - base), rec.impact)
 
 
 @dataclass(frozen=True)
