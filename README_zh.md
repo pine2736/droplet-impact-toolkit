@@ -1,54 +1,58 @@
 <h1 align="center">液滴撞击数据处理工具箱</h1>
 
-<p align="center">高速影像和力信号，在一个窗口里处理完</p>
+<p align="center">从高速影像和力信号到无量纲结果，在一个窗口里完成</p>
 
 <p align="center">
-  <a href="#四个步骤">四个步骤</a> · <a href="#试一试">试一试</a> · <a href="#物理量定义">物理量定义</a> · <a href="README.md">English</a>
+  <a href="#功能">功能</a> · <a href="#使用">使用</a> · <a href="#物理量定义">物理量定义</a> · <a href="README.md">English</a>
 </p>
 
-<p align="center"><img src="docs/demo.gif" width="880" alt="液滴落下、铺展、射流，旁边同步画出平板受力，影像经过两个峰时依次标出"></p>
+<p align="center"><img src="docs/demo.gif" width="800" alt="水滴落下、铺展、弹起，旁边同步画出实测的平板受力"></p>
 
-液滴撞上平板，会推它两次：落下时一次，回缩并喷出射流时又一次。这个工具把影像和力曲线并排放在一起，从原始记录一直处理到无量纲结果。它来自我做本科毕业设计（非牛顿液滴撞击）时写的脚本，当时每个工况都要重复几次，每次都有一段影像和一条力信号。
+<p align="center"><sub>水滴撞击超疏水平板，<i>We</i> ≈ 21。影像和力是同一工况下分别测得的。</sub></p>
 
-本页图片用的是 [`examples/`](examples/) 生成的合成数据，不是实验结果：力信号是加了噪声的脉冲，影像由手工给定的轮廓做光线追踪得到。
+液滴撞上平板，会推它两次：落下时一次，回缩并喷出射流时又一次。本工具从影像中量出液滴尺寸，从传感器信号中找出两个力峰，再把各次实验化为无量纲形式进行比较。最初为非牛顿液滴撞击的本科毕业设计编写。
 
-## 四个步骤
+## 功能
 
-**1. 量直径。** 用针头定比例尺，按轮廓量出接触前每一帧的两个轴。轮廓不清楚时，点两下就能自己画线。在合成影像上，直径误差在 0.5% 以内。
+**液滴尺寸。** 以针头为比例尺，按轮廓量出接触前每一帧的两个轴，也可以手动画线。
 
-<p align="center"><img src="docs/size.png" width="820" alt="第一步：液滴的两个轴、平均直径，以及两轴随时间的变化"></p>
+<p align="center"><img src="docs/size.png" width="760" alt="下落液滴的两个轴，以及两轴随时间的变化"></p>
 
-**2. 抠液滴。** 去掉背景和针头，保留液滴中间的亮窗。可以存成单张透明 PNG，也可以把整个过程排成一张图，直接放进论文。用的是阈值分割加边缘透明度，没有训练模型，所以背光要均匀。
+**抠图。** 去掉背景和针头，保留液滴中间的亮窗，存成透明 PNG 或排成一张图。方法是阈值分割加边缘透明度，因此要求背光均匀。
 
-<p align="center"><img src="docs/cutout.png" width="820" alt="第二步：一次撞击从落下到弹起的十五张抠图"></p>
+<p align="center"><img src="docs/cutout.png" width="760" alt="一次撞击从下落到弹起的十张抠图"></p>
 
-**3. 读力信号。** 就是最上面的动图。自动扣基线、滤波，找到接触时刻和两个峰。这三个点都能用鼠标改，也能按单个采样点微调。
+**力峰。** 自动定位记录中的撞击，扣除基线、滤波，标出接触时刻和两个峰。每个标记都可以对照影像手动调整。
 
-**4. 比较。** 所有实验画成无量纲形式，带均值和误差棒。密度、表面张力或直径填错了，在表里改掉，图会跟着变。作图数据可以存成 Origin 直接能打开的格式。
+<p align="center"><img src="docs/force.png" width="760" alt="力信号页面：左侧为影像，右侧为原始和滤波后的力曲线及两个峰"></p>
 
-<p align="center"><img src="docs/compare.png" width="820" alt="第四步：三种流体的第二峰随韦伯数的变化，以及对应的力曲线"></p>
+**比较。** 所有实验以无量纲形式画出，给出重复实验的均值和标准差。流体物性可以事后修改，数据可导出到 Excel 或 Origin。
 
-## 试一试
+<p align="center"><img src="docs/compare.png" width="600" alt="两个力峰随韦伯数的变化，以及五个韦伯数下的力曲线"></p>
+
+## 使用
 
 ```bash
 pip install -e .
-python examples/make_demo.py demo     # 生成合成影像和力信号，不到一分钟
-python -m droplet app demo
+python -m zipfile -e examples/water.zip examples
+python -m droplet app examples/water
 ```
 
-空格播放，方向键逐帧，Ctrl+滚轮缩放。第 2、3 步也可以不开窗口，直接处理整个文件夹：
+空格播放，方向键逐帧，Ctrl+滚轮缩放。其中两步也可以用命令行处理整个文件夹：
 
 ```bash
-python -m droplet cutout demo/images/water_0.6 --strip strip.png --every 6
-python -m droplet peaks demo/force -o summary.xlsx
+python -m droplet cutout examples/water/images/water_0.782 --strip strip.png --every 8
+python -m droplet peaks examples/water/force -o summary.xlsx
 ```
 
-**用自己的数据**，按 `demo` 的样子放进一个文件夹：
+[`examples/`](examples/) 中是水滴的实测数据：两段影像和 27 条力信号。其他数据按同样的结构存放：
 
-- `images/`：每段影像一个子文件夹，命名为 `流体_U0`，例如 `water_0.6`，就会和同一工况的力信号一起显示。
-- `force/`：两列 CSV（时间 s、电压 V），命名为 `流体_D0_U0_编号.csv`，例如 `water_2.45_0.6_run1.csv`，*D*<sub>0</sub> 单位 mm，*U*<sub>0</sub> 单位 m/s。
+| 文件夹 | 内容 | 命名 |
+|---|---|---|
+| `images/` | 每段影像一个子文件夹 | `流体_U0`，如 `water_0.782` |
+| `force/` | CSV 文件，两列为时间 (s) 和信号 (V) | `流体_D0_U0_编号`，如 `water_2.42_0.782_run1.csv` |
 
-流体物性在 [`physics.py`](droplet/physics.py)，传感器标定系数在 [`signal.py`](droplet/signal.py)。低通默认 2 kHz，此时任何峰都不会窄于约 0.27 ms；如果第二峰更尖，应当调高。
+*D*<sub>0</sub> 单位为 mm，*U*<sub>0</sub> 单位为 m/s。流体物性在 [`physics.py`](droplet/physics.py) 中设置，传感器标定系数在 [`signal.py`](droplet/signal.py) 中设置。低通滤波默认 2 kHz，第二峰很尖时需要调高。
 
 ## 物理量定义
 
@@ -60,4 +64,4 @@ python -m droplet peaks demo/force -o summary.xlsx
 | 惯性时间 | *τ*<sub>ρ</sub> = *D*<sub>0</sub> / *U*<sub>0</sub> |
 | 毛细时间 | *τ*<sub>γ</sub> = (*ρD*<sub>0</sub>³ / *σ*)<sup>1/2</sup> |
 
-`python -m pytest` 会把测量结果和生成合成数据时用的真值逐项核对。
+测试：`python -m pytest`
