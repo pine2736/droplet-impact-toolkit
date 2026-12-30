@@ -38,6 +38,8 @@ python -m zipfile -e examples/water.zip examples
 python -m droplet app examples/water
 ```
 
+On Ubuntu, Qt also needs `sudo apt install libxcb-cursor0`.
+
 Space plays the film, the arrow keys step through it, and Ctrl+wheel zooms. Two of the steps also run on a whole folder from the command line:
 
 ```bash

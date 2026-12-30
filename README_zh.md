@@ -38,6 +38,8 @@ python -m zipfile -e examples/water.zip examples
 python -m droplet app examples/water
 ```
 
+在 Ubuntu 上，Qt 还需要 `sudo apt install libxcb-cursor0`。
+
 空格播放，方向键逐帧，Ctrl+滚轮缩放。其中两步也可以用命令行处理整个文件夹：
 
 ```bash
