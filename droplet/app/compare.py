@@ -3,65 +3,54 @@
 import pandas as pd
 from matplotlib.ticker import FixedFormatter, FixedLocator, NullLocator
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QHeaderView, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QHeaderView, QTableWidget, QTableWidgetItem, QWidget
 
 from ..table import PROPERTIES, corrected, log_ticks, origin_table, properties, series
-from .look import CARD, FLUID_COLOURS, SOFT, Card, Choice, Plot, button, label, row
+from .look import BLUE, FLUID_COLOURS, MARKERS, Choice, Plot, button, column, label, panel, row, shades
 
-MARKERS = "osD^vP"
 NAMES = {"We": "We", "F1*": "F₁*", "F2*": "F₂*", "t1/τρ": "t₁/τρ", "t2/τρ": "t₂/τρ", "t1/τγ": "t₁/τγ", "t2/τγ": "t₂/τγ"}
-AXIS = {"We": r"$We=\rho U_0^2D_0/\sigma$", "F1*": r"$F_1/\rho U_0^2D_0^2$", "F2*": r"$F_2/\rho U_0^2D_0^2$",
+AXIS = {"We": r"$We$", "F1*": r"$F_1/\rho U_0^2D_0^2$", "F2*": r"$F_2/\rho U_0^2D_0^2$",
         "t1/τρ": r"$t_1/\tau_\rho$", "t2/τρ": r"$t_2/\tau_\rho$", "t1/τγ": r"$t_1/\tau_\gamma$", "t2/τγ": r"$t_2/\tau_\gamma$"}
 ERRORS = {"standard deviation": "std", "standard error": "sem", "95% interval": "ci95"}
 
 
 class ComparePage(QWidget):
-    title, note = "Compare", "All runs in scaled form. Correct a property and every value follows."
+    title = "Compare"
 
     def __init__(self, window):
-        super().__init__(objectName="page")
+        super().__init__()
         self.window_, self.data = window, None
-        self.x, self.y, self.points, self.error, self.speed = (Choice() for _ in range(5))
+        self.x, self.y, self.points, self.error, self.curve = (Choice() for _ in range(5))
         self.points.addItems(["mean of repeats", "every run"])
         self.error.addItems(ERRORS)
-        for w in (self.x, self.y, self.points, self.error, self.speed):
+        for w in (self.x, self.y, self.points, self.error, self.curve):
             w.currentIndexChanged.connect(self.draw)
         self.scatter, self.curves = Plot(), Plot()
-        left = Card(row(self.y, label("against", 13, SOFT), self.x, 1, self.points, self.error, gap=10), self.scatter, margins=(14, 12, 14, 8))
-        right = Card(row(label("Force curves at", 13, SOFT), self.speed, 1, gap=10), self.curves, margins=(14, 12, 14, 8))
-        plots = QHBoxLayout()
-        plots.setSpacing(12)
-        plots.addWidget(left, 56)
-        plots.addWidget(right, 44)
-
+        plots = row(gap=24)
+        plots.addLayout(column(panel("a", "Peaks", self.scatter), row(self.y, label("against"), self.x, self.points, self.error, 1)), 1)
+        plots.addLayout(column(panel("b", "Force curves", self.curves), row(self.curve, 1)), 1)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Fluid", "Density (kg/m³)", "Surface tension (N/m)", "D₀ (mm)"])
+        self.table.setHorizontalHeaderLabels(["Fluid", "ρ (kg/m³)", "σ (N/m)", "D₀ (mm)"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.table.verticalHeader().hide()
         self.table.setShowGrid(False)
-        self.table.setFixedHeight(142)
         self.table.cellChanged.connect(self.draw)
-        side = QVBoxLayout()
-        side.setSpacing(8)
-        side.addWidget(button("Save for Origin…", self.save_origin, main=True))
-        side.addWidget(button("Save summary…", lambda: self.window_.force.export()))
-        side.addWidget(button("Reset properties", self.fill))
-        side.addStretch(1)
-        bottom = Card(row(self.table, side, gap=20), margins=(14, 8, 14, 10))
-        box = QVBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(12)
-        box.addLayout(plots, 1)
-        box.addWidget(bottom)
+        self.setLayout(column(plots, self.table, row(
+            button("Reset properties", self.fill), 1, button("Save summary…", lambda: self.window_.force.export()),
+            button("Save for Origin…", self.save_origin))))
 
     def set_project(self, project):
         self.setEnabled(bool(project.runs))
         self.data = None
-        self.speed.blockSignals(True)
-        self.speed.clear()
-        self.speed.addItems([f"{u:g} m/s" for u in sorted({r.record.impact.u for r in project.runs})])
-        self.speed.blockSignals(False)
+        impacts = [(r.record.fluid, r.record.impact.u) for r in project.runs]
+        self.curve.blockSignals(True)
+        self.curve.clear()
+        for name in dict.fromkeys(f for f, _ in impacts):
+            self.curve.addItem(f"{name}, all speeds", ("fluid", name))
+        for u in sorted({u for _, u in impacts}):
+            self.curve.addItem(f"{u:g} m/s, all fluids", ("u", u))
+        self.curve.blockSignals(False)
         for w, start in ((self.x, "We"), (self.y, "F2*")):
             w.blockSignals(True)
             w.clear()
@@ -88,6 +77,7 @@ class ComparePage(QWidget):
         self.table.blockSignals(True)
         self.old = properties(self.data)
         self.table.setRowCount(len(self.old))
+        self.table.setFixedHeight(36 + 32 * min(len(self.old), 5))
         for r, values in enumerate(self.old.itertuples(index=False)):
             for c, v in enumerate(values):
                 item = QTableWidgetItem(str(v))
@@ -124,38 +114,37 @@ class ComparePage(QWidget):
         if self.data is None or not self.isVisible():
             return
         _, x, y, groups = self.chosen()
-        colours = {name: FLUID_COLOURS[k % 6] for k, (name, _) in enumerate(groups)}
-        fig = self.scatter.figure
-        fig.clear()
-        ax = fig.add_subplot()
-        for k, (name, d) in enumerate(groups):
-            c = colours[name]
-            ax.errorbar(d[x], d[y], d.get("error"), fmt=MARKERS[k % 6], ms=8.5, mfc=CARD, mec=c, mew=2.2, ecolor=c, elinewidth=1.4,
-                        label=name, ls="-" if "error" in d else "", color=c, lw=1, alpha=0.95)
+        style = {name: (FLUID_COLOURS[k % 6], MARKERS[k % 6]) for k, (name, _) in enumerate(groups)}
+        ax = self.scatter.axes()
+        for name, d in groups:
+            colour, marker = style[name]
+            if "error" in d:
+                ax.fill_between(d[x], (d[y] - d["error"]).clip(lower=d[y] * 0.05), d[y] + d["error"], color=colour, alpha=0.18, lw=0)
+            ax.plot(d[x], d[y], "-" if "error" in d else "", marker=marker, mfc="white", color=colour, label=name)
         ax.set(xscale="log", yscale="log", xlabel=AXIS[x], ylabel=AXIS[y])
-        for axis, column in ((ax.xaxis, x), (ax.yaxis, y)):
-            values = [v for _, d in groups for v in d[column]]
+        for axis, column_ in ((ax.xaxis, x), (ax.yaxis, y)):
+            values = [v for _, d in groups for v in d[column_]]
             if values:
                 at = log_ticks(values)
                 axis.set_major_locator(FixedLocator(at))
                 axis.set_major_formatter(FixedFormatter([f"{t:.3g}" for t in at]))
             axis.set_minor_locator(NullLocator())
-        ax.legend(loc="best", fontsize=10, handlelength=1.4)
+        ax.legend(loc="best")
         self.scatter.draw_idle()
 
-        fig = self.curves.figure
-        fig.clear()
-        ax = fig.add_subplot()
-        seen = set()
-        u = float(self.speed.currentText().split()[0])
+        kind, value = self.curve.currentData()
+        shown = {}
         for r in self.window_.project.runs:
-            if r.record.impact.u == u and r.record.fluid not in seen:
-                seen.add(r.record.fluid)
-                c = colours.get(r.record.fluid, SOFT)
-                ax.plot(r.trace.t_gamma, r.trace.f_star, color=c, lw=2)
-                ax.fill_between(r.trace.t_gamma, 0, r.trace.f_star.clip(0), color=c, alpha=0.09, lw=0)
-        ax.set(xlim=(-0.08, 0.95), xlabel=r"$t/\tau_\gamma$", ylabel=r"$F/\rho U_0^2D_0^2$")
-        ax.set_ylim(bottom=-0.04)
+            i = r.record.impact
+            if (r.record.fluid if kind == "fluid" else i.u) == value:
+                shown.setdefault(i.u if kind == "fluid" else r.record.fluid, r)
+        colours = shades(BLUE, len(shown)) if kind == "fluid" else [style.get(k, (BLUE,))[0] for k in shown]
+        ax = self.curves.axes()
+        for (key, r), colour in zip(shown.items(), colours):
+            ax.plot(r.trace.t_gamma, r.trace.f_star, color=colour, label=f"${r.record.impact.weber:.0f}$" if kind == "fluid" else key)
+        ax.set(xlim=(-0.05, 0.8), xlabel=r"$t/\tau_\gamma$", ylabel=r"$F/\rho U_0^2D_0^2$")
+        ax.legend(loc="upper right", title="$We$" if kind == "fluid" else None, ncols=1 + (len(shown) > 5), handlelength=1.4)
+        ax.locator_params(nbins=5)
         self.curves.draw_idle()
 
     def save_origin(self):

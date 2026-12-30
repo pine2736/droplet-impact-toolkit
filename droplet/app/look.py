@@ -1,102 +1,99 @@
-"""Colours, style sheet and the small parts every page is built from."""
+"""One style for the window and its plots: Times on white, thin black frames, inward ticks."""
 
 import matplotlib as mpl
 from matplotlib import font_manager
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.colors import to_hex, to_rgb
 from matplotlib.figure import Figure
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
+from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget
 
-BACK, SIDE, CARD, RAISED, EDGE = "#0f151b", "#0b1015", "#172029", "#212d38", "#2b3946"
-TEXT, SOFT, FAINT = "#e9f0f6", "#93a4b4", "#5b6b7a"
-SKY, CORAL, AMBER, MINT, LILAC = "#57b6ff", "#ff7d6b", "#ffc454", "#5ed8ab", "#b79cff"
-FLUID_COLOURS = [SKY, AMBER, LILAC, MINT, CORAL, "#f08bc0"]
-AXES = {"dh": CORAL, "dv": AMBER, "needle": MINT}
-
+BLUE, ORANGE, GREEN, RED, NAVY, PURPLE, GREY = "#4c72b0", "#dd8452", "#55a868", "#c44e52", "#0d57a1", "#8172b3", "#8c8c8c"
+FLUID_COLOURS = [BLUE, ORANGE, GREEN, RED, PURPLE, NAVY]
+MARKERS = "os^Dos"
+AXES = {"dh": RED, "dv": BLUE, "needle": ORANGE}
 SHEET = f"""
-QWidget {{ color: {TEXT}; }}
-QMainWindow, QWidget#page {{ background: {BACK}; }}
-QWidget#side {{ background: {SIDE}; }}
-QFrame#card {{ background: {CARD}; border: 1px solid {EDGE}; border-radius: 12px; }}
-QLabel {{ background: transparent; }}
-QLabel[soft="true"] {{ color: {SOFT}; }}
-QPushButton {{ background: {RAISED}; border: 1px solid {EDGE}; border-radius: 7px; padding: 7px 13px; }}
-QPushButton:hover {{ border-color: {SKY}; }}
-QPushButton:checked {{ background: #1d3a52; border-color: {SKY}; color: {SKY}; }}
-QPushButton:disabled {{ color: {FAINT}; }}
-QPushButton[main="true"] {{ background: {SKY}; border-color: {SKY}; color: #06131f; font-weight: 600; }}
-QPushButton[main="true"]:hover {{ background: #7cc7ff; }}
-QPushButton[nav="true"] {{ background: transparent; border: none; text-align: left; padding: 11px 14px; color: {SOFT}; }}
-QPushButton[nav="true"]:hover {{ color: {TEXT}; }}
-QPushButton[nav="true"]:checked {{ background: {RAISED}; color: {TEXT}; font-weight: 600; }}
-QComboBox, QDoubleSpinBox, QSpinBox {{ background: {RAISED}; border: 1px solid {EDGE}; border-radius: 7px; padding: 6px 10px;
-    selection-background-color: {SKY}; selection-color: #06131f; }}
-QComboBox:hover, QDoubleSpinBox:hover, QSpinBox:hover {{ border-color: {SKY}; }}
+QWidget {{ background: white; color: black; }}
+QPushButton, QComboBox, QDoubleSpinBox, QSpinBox {{ border: 1px solid #8c8c8c; padding: 4px 12px; }}
+QComboBox, QDoubleSpinBox, QSpinBox {{ padding: 4px 6px; selection-background-color: {BLUE}; }}
+QPushButton:hover, QComboBox:hover, QDoubleSpinBox:hover, QSpinBox:hover {{ border-color: black; }}
+QPushButton:checked {{ border-color: {BLUE}; color: {BLUE}; }}
+QPushButton:disabled {{ color: #aaa; border-color: #ddd; }}
+QPushButton[tab="true"] {{ border: none; border-bottom: 1px solid white; padding: 6px 2px; margin-right: 22px; color: #8c8c8c; }}
+QPushButton[tab="true"]:hover {{ color: black; }}
+QPushButton[tab="true"]:checked {{ border-bottom: 1px solid black; color: black; }}
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button, QSpinBox::up-button, QSpinBox::down-button {{ width: 0; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
-QComboBox QAbstractItemView {{ background: {RAISED}; border: 1px solid {EDGE}; selection-background-color: #1d3a52; }}
-QDoubleSpinBox::up-button, QDoubleSpinBox::down-button, QSpinBox::up-button, QSpinBox::down-button {{ width: 0; border: none; }}
-QTableWidget {{ background: transparent; border: none; gridline-color: {EDGE}; }}
-QTableWidget::item {{ padding: 4px 8px; }}
-QTableWidget::item:selected {{ background: #1d3a52; color: {TEXT}; }}
-QHeaderView::section {{ background: transparent; color: {SOFT}; border: none; border-bottom: 1px solid {EDGE}; padding: 6px 8px; }}
-QToolTip {{ background: {RAISED}; color: {TEXT}; border: 1px solid {EDGE}; }}
+QComboBox QAbstractItemView {{ border: 1px solid #8c8c8c; selection-background-color: #dbe3ef; selection-color: black; }}
+QTableWidget {{ border: none; border-top: 1px solid black; border-bottom: 1px solid black; }}
+QHeaderView::section {{ background: white; border: none; border-bottom: 1px solid black; padding: 4px 6px; }}
+QSlider::groove:horizontal {{ height: 1px; background: black; }}
+QSlider::handle:horizontal {{ width: 12px; height: 12px; margin: -7px 0; border: 1px solid black; border-radius: 7px; background: white; }}
 """
 
 
 def style(app):
     app.setStyle("Fusion")
     p = QPalette()
-    for role, c in ((QPalette.Window, BACK), (QPalette.Base, CARD), (QPalette.Button, RAISED), (QPalette.Highlight, SKY),
-                    (QPalette.WindowText, TEXT), (QPalette.Text, TEXT), (QPalette.ButtonText, TEXT)):
+    for role, c in ((QPalette.Window, "white"), (QPalette.Base, "white"), (QPalette.Button, "white"), (QPalette.Highlight, BLUE),
+                    (QPalette.WindowText, "black"), (QPalette.Text, "black"), (QPalette.ButtonText, "black")):
         p.setColor(role, QColor(c))
     app.setPalette(p)
-    here = set(QFontDatabase.families())
-    family = next((f for f in ("Inter", "Segoe UI", "SF Pro Text", "Helvetica Neue", "Noto Sans") if f in here), None)
-    font = QFont(family) if family else app.font()
-    font.setPixelSize(13)
+    font = QFont(times())
+    font.setPixelSize(17)
     app.setFont(font)
     app.setStyleSheet(SHEET)
+    plot_style()
+
+
+def times() -> str:
     known = {f.name for f in font_manager.fontManager.ttflist}
+    return next((f for f in ("Times New Roman", "Nimbus Roman", "Liberation Serif") if f in known), "STIXGeneral")
+
+
+def plot_style(size=12.75):
+    """The plots in the letters of the window: 17 px at 96 dots per inch."""
+    name = times()
     mpl.rcParams.update({
-        "font.family": "sans-serif", "font.sans-serif": [family if family in known else "DejaVu Sans"], "font.size": 9,
-        "mathtext.fontset": "custom", "mathtext.rm": "sans", "mathtext.it": "sans:italic", "mathtext.fallback": "stixsans",
-        "text.color": TEXT, "axes.labelcolor": SOFT, "xtick.color": SOFT, "ytick.color": SOFT, "axes.edgecolor": EDGE,
-        "axes.facecolor": CARD, "figure.facecolor": CARD, "axes.spines.top": False, "axes.spines.right": False,
-        "axes.grid": True, "grid.color": "#22303b", "grid.linewidth": 0.8, "axes.axisbelow": True, "xtick.major.size": 0,
-        "ytick.major.size": 0, "xtick.minor.size": 0, "ytick.minor.size": 0, "legend.frameon": False, "axes.unicode_minus": True,
+        "figure.dpi": 96, "font.family": name, "font.size": size, "mathtext.fontset": "custom", "mathtext.rm": name,
+        "mathtext.it": f"{name}:italic", "mathtext.bf": f"{name}:bold", "mathtext.fallback": "stix", "axes.labelsize": size, "xtick.labelsize": size, "ytick.labelsize": size,
+        "legend.fontsize": size, "axes.linewidth": 0.7, "xtick.direction": "in", "ytick.direction": "in", "xtick.major.width": 0.7,
+        "ytick.major.width": 0.7, "xtick.major.size": 3.3, "ytick.major.size": 3.3, "lines.linewidth": 1.2, "lines.markersize": 5,
+        "lines.markeredgewidth": 1.2, "legend.frameon": False, "axes.grid": False, "savefig.dpi": 300,
     })
 
 
-class Choice(QComboBox):
-    """Drop-down as wide as its longest entry, with its own arrow (a style sheet removes the native one)."""
-
-    def __init__(self, width=0):
-        super().__init__()
-        self.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-        self.setMinimumWidth(width)
-        self.setCursor(Qt.PointingHandCursor)
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor(SOFT), 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        x, y = self.width() - 17, self.height() / 2
-        p.drawPolyline(QPolygonF([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)]))
+def shades(colour, n):
+    """n steps of one colour, light to dark, for an ordered parameter."""
+    c = to_rgb(colour)
+    out = []
+    for k in range(n):
+        s = k / max(n - 1, 1)
+        out.append(to_hex([v + (1 - v) * 0.62 * (1 - 2 * s) if s < 0.5 else v * (1 - 0.55 * (2 * s - 1)) for v in c]))
+    return out
 
 
-def label(text="", size=13, colour=TEXT, bold=False):
-    w = QLabel(text)
-    w.setStyleSheet(f"font-size: {size}px; color: {colour}; font-weight: {600 if bold else 400};")
-    return w
+def label(text=""):
+    return QLabel(text)
 
 
-def button(text, slot, main=False, check=False):
+def panel(letter, title, body):
+    """A panel as in a paper: (a) at the left, a short title over the middle, the framed picture below."""
+    head = QGridLayout()
+    head.addWidget(label(f"(<i>{letter}</i>)"), 0, 0, Qt.AlignLeft)
+    head.addWidget(title if isinstance(title, QLabel) else label(title), 0, 0, Qt.AlignHCenter)
+    box = QVBoxLayout()
+    box.setSpacing(4)
+    box.addLayout(head)
+    box.addWidget(body, 1)
+    return box
+
+
+def button(text, slot, check=False, tab=False):
     b = QPushButton(text)
-    b.setCursor(Qt.PointingHandCursor)
-    b.setProperty("main", main)
     b.setCheckable(check)
+    b.setProperty("tab", tab)
     b.clicked.connect(slot)
     return b
 
@@ -105,63 +102,127 @@ def row(*items, gap=8):
     """Horizontal layout; a number is a stretch."""
     box = QHBoxLayout()
     box.setSpacing(gap)
-    box.setContentsMargins(0, 0, 0, 0)
     for w in items:
         if isinstance(w, int):
             box.addStretch(w)
-        elif isinstance(w, (QHBoxLayout, QVBoxLayout)):
-            box.addLayout(w)
         else:
-            box.addWidget(w)
+            box.addLayout(w) if isinstance(w, (QHBoxLayout, QVBoxLayout)) else box.addWidget(w)
     return box
 
 
-class Card(QFrame):
-    def __init__(self, *items, title=None, margins=(16, 14, 16, 14), gap=10):
-        super().__init__(objectName="card")
-        self.box = QVBoxLayout(self)
-        self.box.setContentsMargins(*margins)
-        self.box.setSpacing(gap)
-        if title:
-            self.box.addWidget(label(title, 12, SOFT))
-        for w in items:
-            self.box.addLayout(w) if isinstance(w, (QHBoxLayout, QVBoxLayout)) else self.box.addWidget(w)
+def column(*items, gap=10, margins=(0, 0, 0, 0)):
+    """Vertical layout; the first item takes the free height."""
+    box = QVBoxLayout()
+    box.setSpacing(gap)
+    box.setContentsMargins(*margins)
+    for k, w in enumerate(items):
+        box.addLayout(w, k == 0) if isinstance(w, (QHBoxLayout, QVBoxLayout)) else box.addWidget(w, k == 0)
+    return box
 
 
-class Value(QLabel):
-    """A number with its unit, the number large."""
+class Choice(QComboBox):
+    """Drop-down with a plain arrow (a style sheet removes the native one)."""
 
-    def __init__(self, size=30, colour=TEXT):
-        super().__init__("–")
-        self.size, self.colour = size, colour
-        self.show_value(None)
+    def __init__(self, width=0):
+        super().__init__()
+        self.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.setMinimumWidth(width)
 
-    def show_value(self, number, unit=""):
-        self.setText(f'<span style="font-size:{self.size}px; font-weight:600; color:{self.colour if number else FAINT}">{number or "–"}</span>'
-                     f'<span style="font-size:{max(self.size // 2, 12)}px; color:{SOFT}">&nbsp;{unit if number else ""}</span>')
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor("black"), 1.1))
+        x, y = self.width() - 13, self.height() / 2
+        p.drawPolyline(QPolygonF([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)]))
 
 
 class Plot(FigureCanvasQTAgg):
-    def __init__(self, height=None):
-        super().__init__(Figure(layout="constrained"))
-        self.setPalette(QPalette(QColor(CARD)))  # shows as a hairline at fractional screen scales
-        self.figure.get_layout_engine().set(w_pad=0.03, h_pad=0.03)
-        if height:
-            self.setFixedHeight(height)
+    def __init__(self):
+        super().__init__(Figure(layout="constrained", facecolor="white"))
+        self.figure.get_layout_engine().set(w_pad=0.02, h_pad=0.02)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
+    def axes(self):
+        self.figure.clear()
+        return self.figure.add_subplot()
 
-def play_icon(playing, colour="#06131f"):
-    pixmap = QPixmap(48, 48)
+
+class Transport(QWidget):
+    """Play button, slider and time of a film."""
+
+    moved = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.film, self.i = None, 0
+        self.timer = self.startTimer(50)
+        self.running = False
+        self.play_button = button("", self.toggle)
+        self.play_button.setFixedWidth(34)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.valueChanged.connect(self._slid)
+        self.clock = label()
+        self.clock.setFixedWidth(84)
+        self.clock.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        box = row(self.play_button, self.slider, self.clock, gap=10)
+        box.setContentsMargins(0, 0, 0, 0)
+        self.setLayout(box)
+        self.run(False)
+
+    def set_film(self, film):
+        self.run(False)
+        self.film, self.i = film, 0
+        self.slider.blockSignals(True)
+        self.slider.setRange(0, len(film.images) - 1 if film else 0)
+        self.slider.setValue(0)
+        self.slider.blockSignals(False)
+        self.show_time()
+
+    def show_time(self):
+        self.clock.setText(f"{self.film.time(self.i):+.2f} ms".replace("-", "−") if self.film else "")
+
+    def go(self, i):
+        if self.film:
+            i = min(max(int(i), 0), len(self.film.images) - 1)
+            self.slider.blockSignals(True)
+            self.slider.setValue(i)
+            self.slider.blockSignals(False)
+            self._slid(i)
+
+    def _slid(self, i):
+        self.i = i
+        self.show_time()
+        self.moved.emit(i)
+
+    def run(self, on):
+        self.running = on
+        self.play_button.setIcon(_icon(on))
+
+    def toggle(self):
+        if self.film:
+            if not self.running and self.i == len(self.film.images) - 1:
+                self.go(0)
+            self.run(not self.running)
+
+    def timerEvent(self, _):
+        if self.running:
+            self.go(self.i + 1)
+            if self.i == len(self.film.images) - 1:
+                self.run(False)
+
+
+def _icon(playing):
+    pixmap = QPixmap(32, 32)
     pixmap.fill(Qt.transparent)
     p = QPainter(pixmap)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
-    p.setBrush(QColor(colour))
+    p.setBrush(QColor("black"))
     if playing:
-        p.drawRoundedRect(QRectF(11, 8, 9, 32), 2, 2)
-        p.drawRoundedRect(QRectF(28, 8, 9, 32), 2, 2)
+        p.drawRect(QRectF(8, 6, 5, 20))
+        p.drawRect(QRectF(19, 6, 5, 20))
     else:
-        p.drawPolygon(QPolygonF([QPointF(13, 7), QPointF(41, 24), QPointF(13, 41)]))
+        p.drawPolygon(QPolygonF([QPointF(9, 5), QPointF(27, 16), QPointF(9, 27)]))
     p.end()
     return QIcon(pixmap)
